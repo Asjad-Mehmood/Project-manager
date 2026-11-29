@@ -15,11 +15,17 @@ permissions:
   contents: write
 
 env:
+  # The code stays private here; every release is also published to this public releases
+  # repository (secret RELEASES_TOKEN: a fine-grained token with "Contents: Read and write" on it),
+  # which installed copies update from and the website downloads from.
+  PUBLIC_REPO: Asjad-Mehmood/project-manager-realses-
   FLUTTER_VERSION: '3.47.7'
 
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,8 +43,8 @@ jobs:
           notes="docs/releases/${GITHUB_REF_NAME}.md"
           if [ ! -f "$notes" ]; then
             echo "::warning::No $notes, so the release gets a short description. Write one next time."
-            printf '## Project Folder Manager %s\n\nDownload **ProjectFolderManager-Setup.exe** below and open it. Installed copies update themselves.\n\nWhat is new: see [CHANGELOG.md](https://github.com/%s/blob/%s/CHANGELOG.md).\n' \
-              "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > release-notes.md
+            printf '## Project Folder Manager %s\n\nDownload **ProjectFolderManager-Setup.exe** below and open it. Installed copies update themselves.\n\nWhat is new: see https://www.surveyxdigital.com/whats-new/folder-manager\n' \
+              "${GITHUB_REF_NAME#v}" > release-notes.md
           else
             cp "$notes" release-notes.md
           fi
@@ -93,6 +99,25 @@ jobs:
             installer/ProjectFolderManager-Setup.exe
             installer/latest.json
 
+      - name: Publish to the public releases repository
+        if: env.HAS_RELEASES_TOKEN == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.PUBLIC_REPO }}
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: Project Folder Manager ${{ github.ref_name }}
+          body_path: release-notes.md
+          make_latest: true
+          files: |
+            installer/ProjectFolderManager-Setup.exe
+            installer/latest.json
+
+      - name: No public release
+        if: env.HAS_RELEASES_TOKEN != 'true'
+        shell: bash
+        run: echo "::warning::No RELEASES_TOKEN secret, so this release is not in ${PUBLIC_REPO}. Installed copies update from there."
+
   # Download the published release the way installed copies do: latest.json, then the installer,
   # checked against its SHA-256. A failure here means installed copies cannot update.
   verify:
@@ -101,7 +126,7 @@ jobs:
     steps:
       - name: Download and verify the release
         run: |
-          base="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          base="https://github.com/${PUBLIC_REPO}/releases/latest/download"
           want="${GITHUB_REF_NAME#v}"
           for i in 1 2 3 4 5; do
             if curl -fsSL "$base/latest.json" -o latest.json && grep -q "\"version\":\"$want\"" latest.json; then
